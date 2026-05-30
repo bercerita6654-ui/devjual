@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pembersih Data Pesanan Excel</title>
+    
+    <!-- Menggunakan Tailwind CSS untuk styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Menggunakan SheetJS untuk membaca dan menulis file Excel -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <!-- Menggunakan Lucide untuk icon -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="bg-slate-50 min-h-screen p-4 md:p-8 font-sans text-slate-800 relative">
+
+    <div class="max-w-6xl mx-auto bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+        
+        <!-- Header -->
+        <div class="bg-blue-600 px-6 py-4 text-white">
+            <h1 class="text-xl font-semibold flex items-center gap-2">
+                <i data-lucide="file-spreadsheet"></i>
+                Alat Pembersih Data Pesanan Excel
+            </h1>
+            <p class="text-blue-100 text-sm mt-1">Upload file Excel Anda, bersihkan kolom pesanan, dan export hasilnya.</p>
+        </div>
+
+        <div class="p-6">
+            
+            <!-- Upload Area -->
+            <div class="mb-6">
+                <label class="block text-sm font-medium text-slate-700 mb-2">Pilih File Excel (.xlsx, .xls)</label>
+                <div class="flex items-center justify-center w-full">
+                    <label for="dropzone-file" class="flex flex-col items-center justify-center w-full h-40 border-2 border-slate-300 border-dashed rounded-lg cursor-pointer bg-slate-50 hover:bg-slate-100 transition-colors">
+                        <div class="flex flex-col items-center justify-center pt-5 pb-6">
+                            <i data-lucide="upload-cloud" class="w-10 h-10 text-slate-400 mb-3"></i>
+                            <p class="mb-2 text-sm text-slate-500"><span class="font-semibold">Klik untuk upload file</span></p>
+                            <p class="text-xs text-slate-500">Maks. batas baris tergantung memori browser</p>
+                            <p id="fileName" class="text-sm font-medium text-blue-600 mt-2 hidden"></p>
+                        </div>
+                        <input id="dropzone-file" type="file" class="hidden" accept=".xlsx, .xls, .csv" />
+                    </label>
+                </div>
+
+                <!-- Checkbox Opsi Header -->
+                <div class="mt-4 flex items-start gap-2 bg-blue-50 p-3 rounded-lg border border-blue-100">
+                    <input id="hasHeader" type="checkbox" class="w-5 h-5 mt-0.5 text-blue-600 bg-white border-slate-300 rounded focus:ring-blue-500 cursor-pointer" checked>
+                    <label for="hasHeader" class="text-sm font-medium text-slate-700 cursor-pointer">
+                        File Excel ini memiliki <strong>Baris Judul (Header)</strong><br>
+                        <span class="text-xs text-slate-500 font-normal">Hapus centang ini jika data pertama Anda "hilang" (artinya file langsung berisi data tanpa judul kolom di baris 1).</span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- Filter Area -->
+            <div id="filterContainer" class="mb-6 p-4 bg-slate-50 border border-slate-200 rounded-lg flex flex-col md:flex-row gap-4 items-end hidden">
+                <div class="flex-1 w-full">
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Filter Periode Tanggal</label>
+                    <div class="flex items-center gap-2">
+                        <input type="date" id="filterStartDate" class="w-full bg-white border border-slate-300 text-slate-700 text-sm rounded focus:ring-blue-500 focus:border-blue-500 px-3 py-2 outline-none">
+                        <span class="text-slate-500 text-sm">s/d</span>
+                        <input type="date" id="filterEndDate" class="w-full bg-white border border-slate-300 text-slate-700 text-sm rounded focus:ring-blue-500 focus:border-blue-500 px-3 py-2 outline-none">
+                    </div>
+                </div>
+                <div class="w-full md:w-48">
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Urutkan Nominal</label>
+                    <select id="sortNominal" class="w-full bg-white border border-slate-300 text-slate-700 text-sm rounded focus:ring-blue-500 focus:border-blue-500 px-3 py-2 outline-none cursor-pointer">
+                        <option value="">Default (Urutan Asli)</option>
+                        <option value="desc">Tertinggi ke Terendah</option>
+                        <option value="asc">Terendah ke Tertinggi</option>
+                    </select>
+                </div>
+                <div class="w-full md:w-auto flex gap-2">
+                    <button id="btnApplyFilter" class="w-full md:w-auto px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm font-medium transition-colors shadow-sm">
+                        Terapkan
+                    </button>
+                    <button id="btnResetFilter" class="w-full md:w-auto px-4 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded text-sm font-medium transition-colors shadow-sm">
+                        Reset
+                    </button>
+                </div>
+            </div>
+
+            <!-- Action Area (Pencarian, Pop Up Summary & Export) -->
+            <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 gap-4">
+                <h2 id="previewTitle" class="text-lg font-medium text-slate-800">Preview Data</h2>
+                
+                <div class="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
+                    <!-- Search Input & Button -->
+                    <div class="flex w-full sm:w-auto relative shadow-sm">
+                        <input type="text" id="searchInput" placeholder="Cari data..." class="w-full sm:w-64 bg-white border border-slate-300 text-slate-700 text-sm rounded-l-lg focus:ring-blue-500 focus:border-blue-500 px-3 py-2 outline-none">
+                        <button id="btnSearch" title="Cari" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-r-lg flex items-center justify-center transition-colors border border-transparent">
+                            <i data-lucide="search" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+
+                    <!-- Button Pop Up Summary -->
+                    <button id="btnOpenSummary" class="w-full sm:w-auto flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg font-medium transition-colors shadow-sm hidden">
+                        <i data-lucide="pie-chart" class="w-4 h-4"></i>
+                        Ringkasan Bulanan
+                    </button>
+
+                    <button id="btnExport" disabled class="w-full sm:w-auto flex items-center justify-center gap-2 bg-green-600 hover:bg-green-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white px-4 py-2 rounded-lg font-medium transition-colors shadow-sm">
+                        <i data-lucide="download" class="w-4 h-4"></i>
+                        Export ke .xlsx
+                    </button>
+                </div>
+            </div>
+
+            <!-- Preview Table -->
+            <div class="overflow-x-auto border border-slate-200 rounded-lg">
+                <table class="w-full text-sm text-left text-slate-500">
+                    <thead class="text-xs text-slate-700 uppercase bg-slate-100">
+                        <tr>
+                            <th scope="col" class="px-6 py-3 border-b">No Nota (Kolom 1)</th>
+                            <th scope="col" class="px-6 py-3 border-b">Hari & Tanggal (Kolom 2)</th>
+                            <th scope="col" class="px-6 py-3 border-b bg-green-100">No Pemesanan (Kolom 3)</th>
+                            <th scope="col" class="px-6 py-3 border-b bg-blue-100">Nama Toko (Kolom 4)</th>
+                            <th scope="col" class="px-6 py-3 border-b">Sales (Kolom 5)</th>
+                            <th scope="col" class="px-6 py-3 border-b">Nominal (Kolom 6)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tableBody">
+                        <tr class="bg-white border-b hover:bg-slate-50">
+                            <td colspan="6" class="px-6 py-8 text-center text-slate-400 italic">
+                                Belum ada data. Silakan upload file terlebih dahulu.
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Pagination Controls -->
+            <div id="paginationContainer" class="flex flex-col sm:flex-row items-center justify-between mt-4 hidden gap-4">
+                <div class="flex items-center gap-2">
+                    <span class="text-sm text-slate-600">Tampilkan:</span>
+                    <select id="rowsPerPage" class="bg-white border border-slate-300 text-slate-700 text-sm rounded focus:ring-blue-500 focus:border-blue-500 block px-2 py-1.5 outline-none cursor-pointer">
+                        <option value="20">20</option>
+                        <option value="50">50</option>
+                        <option value="100">100</option>
+                    </select>
+                    <span class="text-sm text-slate-600">baris</span>
+                </div>
+                <div class="flex items-center gap-4">
+                    <span id="pageInfo" class="text-sm text-slate-600 font-medium">Halaman 1 dari 1</span>
+                    <div class="flex gap-2">
+                        <button id="btnPrev" class="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded disabled:opacity-50 disabled:bg-slate-100 disabled:cursor-not-allowed text-sm font-medium transition-colors shadow-sm">
+                            Sebelumnya
+                        </button>
+                        <button id="btnNext" class="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded disabled:opacity-50 disabled:bg-slate-100 disabled:cursor-not-allowed text-sm font-medium transition-colors shadow-sm">
+                            Selanjutnya
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- MODAL POP-UP RINGKASAN BULANAN -->
+    <div id="summaryModal" class="relative z-50 hidden" aria-labelledby="modal-title" role="dialog" aria-modal="true">
+        <!-- Latar belakang gelap (Backdrop) -->
+        <div class="fixed inset-0 bg-slate-900 bg-opacity-60 transition-opacity backdrop-blur-sm"></div>
+
+        <div class="fixed inset-0 z-10 w-screen overflow-y-auto">
+            <div class="flex min-h-full items-end justify-center p-4 text-center sm:items-center sm:p-0">
+                <!-- Panel Modal -->
+                <div class="relative transform overflow-hidden rounded-xl bg-white text-left shadow-2xl transition-all sm:my-8 sm:w-full sm:max-w-4xl">
+                    <!-- Header Modal -->
+                    <div class="bg-indigo-600 px-6 py-4 flex justify-between items-center">
+                        <h3 class="text-lg font-semibold text-white flex items-center gap-2" id="modal-title">
+                            <i data-lucide="pie-chart" class="w-5 h-5"></i>
+                            Ringkasan Bulanan (Berdasarkan Filter)
+                        </h3>
+                        <button id="btnCloseSummaryIcon" class="text-indigo-200 hover:text-white transition-colors">
+                            <i data-lucide="x" class="w-5 h-5"></i>
+                        </button>
+                    </div>
+                    <!-- Body Modal -->
+                    <div class="bg-slate-50 px-6 py-6 min-h-[40vh]">
+                        <!-- Tampilan 1: Kartu Ringkasan -->
+                        <div id="summaryCardsView">
+                            <div id="summaryCards" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 max-h-[60vh] overflow-y-auto p-1">
+                                <!-- Kartu ringkasan akan dimunculkan di sini -->
+                            </div>
+                        </div>
+                        
+                        <!-- Tampilan 2: Detail Tabel per Bulan (Sembunyi secara default) -->
+                        <div id="summaryDetailView" class="hidden flex flex-col h-full max-h-[60vh]">
+                            <div class="flex items-center gap-4 mb-4">
+                                <button id="btnBackToSummary" class="text-indigo-600 hover:text-indigo-800 flex items-center gap-1 text-sm font-medium transition-colors bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-lg">
+                                    <i data-lucide="arrow-left" class="w-4 h-4"></i> Kembali
+                                </button>
+                                <h4 id="detailMonthTitle" class="text-lg font-semibold text-slate-800">Detail Transaksi</h4>
+                            </div>
+                            <div class="overflow-y-auto border border-slate-200 rounded-lg bg-white flex-1 shadow-inner">
+                                <table class="w-full text-sm text-left text-slate-500">
+                                    <thead class="text-xs text-slate-700 uppercase bg-slate-100 sticky top-0 shadow-sm z-10">
+                                        <tr>
+                                            <th class="px-4 py-3 border-b">Tanggal</th>
+                                            <th class="px-4 py-3 border-b">No Nota</th>
+                                            <th class="px-4 py-3 border-b">Toko / Pemesanan</th>
+                                            <th class="px-4 py-3 border-b text-right">Nominal</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="detailTableBody">
+                                        <!-- Baris detail akan dimunculkan di sini -->
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- Footer Modal -->
+                    <div class="bg-white px-6 py-4 border-t border-slate-200 flex justify-end">
+                        <button type="button" id="btnCloseSummaryBtn" class="inline-flex w-full justify-center rounded-md bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm ring-1 ring-inset ring-slate-300 hover:bg-slate-50 sm:w-auto transition-colors">Tutup</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Inisialisasi ikon Lucide
+        lucide.createIcons();
+
+        // ==========================================
+        // FUNGSI HELPER & PARSING
+        // ==========================================
+        function excelDateToJSDate(serial) {
+            if (typeof serial !== 'number') return null;
+            const utc_days  = Math.floor(serial - 25569);
+            const utc_value = utc_days * 86400;                                        
+            return new Date(utc_value * 1000);
+        }
+
+        function formatDateToDMY(dateObj) {
+            if (!dateObj || isNaN(dateObj.getTime())) return "";
+            const d = dateObj.getDate().toString().padStart(2, '0');
+            const m = (dateObj.getMonth() + 1).toString().padStart(2, '0');
+            const y = dateObj.getFullYear();
+            return `${d}-${m}-${y}`;
+        }
+
+        function parseNominalValue(valStr) {
+            if (!valStr) return 0;
+            const digits = String(valStr).replace(/\D/g, ''); 
+            return digits ? parseInt(digits, 10) : 0;
+        }
+
+        function parseDateString(dateStr) {
+            if (!dateStr) return null;
+            let str = String(dateStr).trim().toLowerCase(); 
+            
+            const hariMap = ['senin,', 'selasa,', 'rabu,', 'kamis,', 'jumat,', 'sabtu,', 'minggu,', 'senin', 'selasa', 'rabu', 'kamis', 'jumat', 'sabtu', 'minggu'];
+            for (let hari of hariMap) {
+                if (str.includes(hari)) str = str.replace(hari, '').trim();
+            }
+            
+            const bulanMap = {
+                'januari': 'jan', 'pebruari': 'feb', 'februari': 'feb', 'maret': 'mar', 'april': 'apr', 'mei': 'may',
+                'juni': 'jun', 'juli': 'jul', 'agustus': 'aug', 'september': 'sep', 'oktober': 'oct', 'november': 'nov', 'desember': 'dec',
+                'peb': 'feb', 'agu': 'aug', 'agt': 'aug', 'okt': 'oct', 'des': 'dec'
+            };
+            
+            for (let indo in bulanMap) {
+                if (str.includes(indo)) str = str.split(indo).join(bulanMap[indo]);
+            }
+            
+            let d = new Date(str);
+            if (!isNaN(d.getTime())) {
+                d.setHours(12, 0, 0, 0); 
+                return d;
+            }
+
+            const parts = str.split(/[\/\- ]/);
+            if (parts.length >= 3) {
+                let p0 = parseInt(parts[0], 10);
+                let p1 = parseInt(parts[1], 10);
+                let p2 = parseInt(parts[2], 10);
+
+                if (isNaN(p0) || isNaN(p1) || isNaN(p2)) return null;
+
+                let day, month, year;
+
+                if (p2 > 31) {
+                    year = p2;
+                    if (p0 > 12) { day = p0; month = p1; } 
+                    else if (p1 > 12) { month = p0; day = p1; } 
+                    else { day = p0; month = p1; } 
+                } else if (p0 > 31) {
+                    year = p0; month = p1; day = p2;
+                } else {
+                    return null;
+                }
+
+                if (year < 100) year += 2000;
+                return new Date(year, month - 1, day, 12, 0, 0, 0); 
+            }
+            return null;
+        }
+
+        // ==========================================
+        // VARIABEL GLOBAL & ELEMENT DOM
+        // ==========================================
+        let globalProcessedData = [];
+        let filteredDataRows = [];
+        let rawExcelRows = []; 
+        let currentPage = 1;
+        let rowsPerPage = 20;
+
+        const filterContainer = document.getElementById('filterContainer');
+        const filterStartDate = document.getElementById('filterStartDate');
+        const filterEndDate = document.getElementById('filterEndDate');
+        const sortNominal = document.getElementById('sortNominal');
+        const btnApplyFilter = document.getElementById('btnApplyFilter');
+        const btnResetFilter = document.getElementById('btnResetFilter');
+        
+        const searchInput = document.getElementById('searchInput');
+        const btnSearch = document.getElementById('btnSearch');
+        
+        const fileInput = document.getElementById('dropzone-file');
+        const fileNameDisplay = document.getElementById('fileName');
+        const btnExport = document.getElementById('btnExport');
+        const btnOpenSummary = document.getElementById('btnOpenSummary');
+        
+        const tableBody = document.getElementById('tableBody');
+        const previewTitle = document.getElementById('previewTitle');
+        const paginationContainer = document.getElementById('paginationContainer');
+        const rowsPerPageSelect = document.getElementById('rowsPerPage');
+        const btnPrev = document.getElementById('btnPrev');
+        const btnNext = document.getElementById('btnNext');
+        const pageInfo = document.getElementById('pageInfo');
+        const hasHeaderCheckbox = document.getElementById('hasHeader');
+
+        // Modal Elements
+        const summaryModal = document.getElementById('summaryModal');
+        const btnCloseSummaryIcon = document.getElementById('btnCloseSummaryIcon');
+        const btnCloseSummaryBtn = document.getElementById('btnCloseSummaryBtn');
+        
+        // Element untuk fitur detail bulan
+        const summaryCardsView = document.getElementById('summaryCardsView');
+        const summaryDetailView = document.getElementById('summaryDetailView');
+        const btnBackToSummary = document.getElementById('btnBackToSummary');
+        const detailMonthTitle = document.getElementById('detailMonthTitle');
+        const detailTableBody = document.getElementById('detailTableBody');
+
+        // ==========================================
+        // EVENT LISTENER UPLOAD FILE
+        // ==========================================
+        fileInput.addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            fileNameDisplay.textContent = file.name;
+            fileNameDisplay.classList.remove('hidden');
+
+            const reader = new FileReader();
+            
+            reader.onload = function(event) {
+                const data = new Uint8Array(event.target.result);
+                const workbook = XLSX.read(data, {type: 'array', cellDates: true, raw: false});
+                const firstSheetName = workbook.SheetNames[0];
+                const worksheet = workbook.Sheets[firstSheetName];
+
+                rawExcelRows = XLSX.utils.sheet_to_json(worksheet, {header: 1, defval: "", raw: true});
+
+                if (rawExcelRows.length === 0) {
+                    alert("File kosong!");
+                    return;
+                }
+
+                processData(rawExcelRows);
+            };
+
+            reader.readAsArrayBuffer(file);
+        });
+
+        hasHeaderCheckbox.addEventListener('change', function() {
+            if (rawExcelRows.length > 0) {
+                processData(rawExcelRows);
+            }
+        });
+
+        // ==========================================
+        // PROSES DATA UTAMA (PEMBERSIHAN)
+        // ==========================================
+        function processData(rows) {
+            globalProcessedData = [];
+            
+            const targetHeaders = ["No Nota", "Hari & Tanggal", "No Pemesanan", "Nama Toko", "Sales", "Nominal"];
+            globalProcessedData.push(targetHeaders);
+
+            let startIndex = hasHeaderCheckbox.checked ? 1 : 0;
+            
+            for (let i = startIndex; i < rows.length; i++) {
+                let row = rows[i];
+                
+                if (!row || row.length === 0 || row.join('').trim() === '') continue;
+
+                let tanggalRaw = row[1];
+                let tanggalFix = "";
+
+                if (tanggalRaw !== undefined && tanggalRaw !== null && tanggalRaw !== "") {
+                    if (tanggalRaw instanceof Date) {
+                        tanggalFix = formatDateToDMY(tanggalRaw); 
+                    } else if (typeof tanggalRaw === 'number' && tanggalRaw > 10000) {
+                        const dateObj = excelDateToJSDate(tanggalRaw); 
+                        tanggalFix = formatDateToDMY(dateObj);
+                    } else {
+                        tanggalFix = String(tanggalRaw).trim(); 
+                    }
+                }
+
+                if (tanggalFix === "" || parseDateString(tanggalFix) === null) {
+                    continue; 
+                }
+
+                let noNota = row[0] !== undefined && row[0] !== null ? String(row[0]) : ""; 
+                let noPemesananAsli = row[2] !== undefined && row[2] !== null ? String(row[2]).trim() : ""; 
+                let sales = row[3] !== undefined && row[3] !== null ? String(row[3]) : ""; 
+                let nominal = row[4] !== undefined && row[4] !== null ? String(row[4]) : "";
+
+                let noPemesananBersih = noPemesananAsli;
+                let namaToko = "";
+
+                if (noPemesananAsli.includes(' ')) {
+                    const bagian = noPemesananAsli.split(/\s+/);
+                    const lastPart = bagian[bagian.length - 1]; 
+                    
+                    if (/\d/.test(lastPart)) {
+                        namaToko = bagian.slice(0, bagian.length - 1).join(' '); 
+                        noPemesananBersih = lastPart;
+                    } else {
+                        namaToko = noPemesananAsli;
+                        noPemesananBersih = "-"; 
+                    }
+                } else {
+                    if (/\d/.test(noPemesananAsli)) {
+                        noPemesananBersih = noPemesananAsli; 
+                    } else {
+                        namaToko = noPemesananAsli; 
+                        noPemesananBersih = "-";
+                    }
+                }
+
+                if (noPemesananBersih !== "-" && noPemesananBersih.includes('-')) {
+                    const parts = noPemesananBersih.split('-');
+                    noPemesananBersih = parts.reduce((a, b) => a.length > b.length ? a : b);
+                }
+
+                globalProcessedData.push([noNota, tanggalFix, noPemesananBersih, namaToko, sales, nominal]);
+            }
+
+            currentPage = 1;
+            paginationContainer.classList.remove('hidden');
+            filterContainer.classList.remove('hidden');
+            filterStartDate.value = '';
+            filterEndDate.value = '';
+            sortNominal.value = '';
+            searchInput.value = '';
+            filteredDataRows = globalProcessedData.slice(1);
+            btnExport.disabled = false;
+            
+            renderPreview();
+        }
+
+        // ==========================================
+        // RENDER TABLE & PAGINATION
+        // ==========================================
+        function renderPreview() {
+            tableBody.innerHTML = '';
+            
+            const dataRows = filteredDataRows;
+            const totalRows = dataRows.length;
+
+            if (totalRows === 0) {
+                tableBody.innerHTML = `<tr><td colspan="6" class="px-6 py-8 text-center text-slate-400 italic">Data kosong atau tidak ditemukan.</td></tr>`;
+                previewTitle.textContent = "Preview Data";
+                paginationContainer.classList.add('hidden');
+                renderSummary([]);
+                return;
+            }
+
+            paginationContainer.classList.remove('hidden');
+            const totalPages = Math.ceil(totalRows / rowsPerPage);
+            
+            if (currentPage > totalPages) currentPage = totalPages;
+            if (currentPage < 1) currentPage = 1;
+
+            const startIndex = (currentPage - 1) * rowsPerPage;
+            const endIndex = Math.min(startIndex + rowsPerPage, totalRows);
+            const pageData = dataRows.slice(startIndex, endIndex);
+
+            pageData.forEach((row) => {
+                const tr = document.createElement('tr');
+                tr.className = "bg-white border-b hover:bg-slate-50";
+
+                row.forEach((cellData, index) => {
+                    const td = document.createElement('td');
+                    td.className = "px-6 py-3";
+                    
+                    if (index === 2) {
+                        td.className += " font-semibold text-blue-600 bg-green-50/50";
+                    } else if (index === 3) {
+                        td.className += " font-medium text-slate-700 bg-blue-50/50";
+                    }
+                    
+                    td.textContent = cellData;
+                    tr.appendChild(td);
+                });
+                tableBody.appendChild(tr);
+            });
+
+            pageInfo.textContent = `Halaman ${currentPage} dari ${totalPages}`;
+            previewTitle.textContent = `Preview Data (${startIndex + 1}-${endIndex} dari ${totalRows} baris)`;
+            btnPrev.disabled = currentPage === 1;
+            btnNext.disabled = currentPage === totalPages || totalPages === 0;
+
+            // Generate ulang kartu pop-up
+            renderSummary(dataRows);
+        }
+
+        // ==========================================
+        // RENDER SUMMARY BULANAN (POP-UP MODAL)
+        // ==========================================
+        function renderSummary(dataRows) {
+            const summaryCards = document.getElementById('summaryCards');
+            
+            if (dataRows.length === 0) {
+                btnOpenSummary.classList.add('hidden');
+                return;
+            }
+
+            btnOpenSummary.classList.remove('hidden');
+            
+            const summaryData = {};
+            const monthNames = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+
+            dataRows.forEach(row => {
+                const dateObj = parseDateString(row[1]);
+                const nominal = parseNominalValue(row[5]); 
+                
+                let monthKey = "unknown";
+                let monthLabel = "Tanggal Tidak Valid / Kosong";
+
+                if (dateObj) {
+                    const y = dateObj.getFullYear();
+                    const m = dateObj.getMonth();
+                    monthKey = `${y}-${m.toString().padStart(2, '0')}`;
+                    monthLabel = `${monthNames[m]} ${y}`;
+                }
+
+                if (!summaryData[monthKey]) {
+                    summaryData[monthKey] = { qty: 0, nominal: 0, label: monthLabel };
+                }
+                
+                summaryData[monthKey].qty += 1;
+                summaryData[monthKey].nominal += nominal;
+            });
+
+            const sortedKeys = Object.keys(summaryData).sort((a, b) => b.localeCompare(a));
+            summaryCards.innerHTML = '';
+            
+            let totalOverallQty = 0;
+            let totalOverallNominal = 0;
+
+            sortedKeys.forEach(key => {
+                const data = summaryData[key];
+                totalOverallQty += data.qty;
+                totalOverallNominal += data.nominal;
+
+                const formattedNominal = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(data.nominal);
+
+                const card = document.createElement('div');
+                // Tambahkan efek hover dan kursor pointer agar terlihat bisa diklik
+                card.className = "bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col hover:border-indigo-400 hover:shadow-md cursor-pointer transition-all";
+                card.innerHTML = `
+                    <div class="flex justify-between items-center mb-1">
+                        <span class="text-sm font-semibold text-indigo-600">${data.label}</span>
+                        <i data-lucide="chevron-right" class="w-4 h-4 text-indigo-300"></i>
+                    </div>
+                    <div class="flex justify-between items-end mt-2">
+                        <div>
+                            <p class="text-xs text-slate-500 mb-1">Total Qty Nota</p>
+                            <p class="text-2xl font-bold text-slate-800 leading-none">${data.qty}</p>
+                        </div>
+                        <div class="text-right">
+                            <p class="text-xs text-slate-500 mb-1">Total Nominal</p>
+                            <p class="text-lg font-bold text-green-600 leading-none">${formattedNominal}</p>
+                        </div>
+                    </div>
+                `;
+                
+                // Event saat kartu bulan diklik
+                card.addEventListener('click', () => {
+                    showMonthDetail(key, data.label, dataRows);
+                });
+                
+                summaryCards.appendChild(card);
+            });
+            
+            if (sortedKeys.length > 1) {
+                const formattedOverallNominal = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(totalOverallNominal);
+                const totalCard = document.createElement('div');
+                totalCard.className = "bg-indigo-50 p-5 rounded-xl border border-indigo-200 shadow-sm flex flex-col md:col-span-2 lg:col-span-3";
+                totalCard.innerHTML = `
+                    <span class="text-sm font-semibold text-indigo-800 mb-1">Total Keseluruhan (Sesuai Filter)</span>
+                    <div class="flex justify-between items-end mt-2">
+                        <div>
+                            <p class="text-xs text-indigo-600 mb-1">Total Qty Nota</p>
+                            <p class="text-2xl font-bold text-slate-900 leading-none">${totalOverallQty}</p>
+                        </div>
+                        <div class="text-right">
+                            <p class="text-xs text-indigo-600 mb-1">Total Nominal</p>
+                            <p class="text-xl font-bold text-green-600 leading-none">${formattedOverallNominal}</p>
+                        </div>
+                    </div>
+                `;
+                summaryCards.insertBefore(totalCard, summaryCards.firstChild);
+            }
+            
+            lucide.createIcons();
+        }
+        
+        // Fungsi untuk merender detail isi bulan
+        function showMonthDetail(targetMonthKey, monthLabel, allDataRows) {
+            summaryCardsView.classList.add('hidden');
+            summaryDetailView.classList.remove('hidden');
+            detailMonthTitle.textContent = `Detail: ${monthLabel}`;
+            detailTableBody.innerHTML = '';
+            
+            let totalNominal = 0;
+            let count = 0;
+            
+            allDataRows.forEach(row => {
+                const dateObj = parseDateString(row[1]);
+                if (dateObj) {
+                    const y = dateObj.getFullYear();
+                    const m = dateObj.getMonth();
+                    const rowMonthKey = `${y}-${m.toString().padStart(2, '0')}`;
+                    
+                    if (rowMonthKey === targetMonthKey) {
+                        count++;
+                        const nominal = parseNominalValue(row[5]);
+                        totalNominal += nominal;
+                        
+                        const formattedNominal = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(nominal);
+                        
+                        const tr = document.createElement('tr');
+                        tr.className = "border-b hover:bg-slate-50";
+                        tr.innerHTML = `
+                            <td class="px-4 py-3 whitespace-nowrap text-xs">${row[1]}</td>
+                            <td class="px-4 py-3 font-medium text-slate-700">${row[0]}</td>
+                            <td class="px-4 py-3">
+                                <span class="block font-medium text-slate-800">${row[3]}</span>
+                                <span class="block text-xs text-slate-500">Resi: ${row[2]}</span>
+                            </td>
+                            <td class="px-4 py-3 text-right text-green-600 font-medium">${formattedNominal}</td>
+                        `;
+                        detailTableBody.appendChild(tr);
+                    }
+                }
+            });
+            
+            // Baris Total di paling bawah tabel
+            const totalFormatted = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(totalNominal);
+            const trTotal = document.createElement('tr');
+            trTotal.className = "bg-indigo-50 font-bold text-slate-800 sticky bottom-0 border-t-2 border-indigo-200";
+            trTotal.innerHTML = `
+                <td colspan="3" class="px-4 py-3 text-right">Total (${count} baris):</td>
+                <td class="px-4 py-3 text-right text-green-700">${totalFormatted}</td>
+            `;
+            detailTableBody.appendChild(trTotal);
+        }
+
+        // ==========================================
+        // LOGIKA FILTER & PENCARIAN
+        // ==========================================
+        function applyFilterAndSort() {
+            let result = globalProcessedData.slice(1);
+
+            const searchVal = searchInput.value.toLowerCase().trim();
+            if (searchVal) {
+                result = result.filter(row => {
+                    return row.some(cellData => String(cellData).toLowerCase().includes(searchVal));
+                });
+            }
+
+            const startVal = filterStartDate.value;
+            const endVal = filterEndDate.value;
+
+            if (startVal || endVal) {
+                let startObj = null;
+                if (startVal) {
+                    const [y, m, d] = startVal.split('-');
+                    startObj = new Date(parseInt(y), parseInt(m) - 1, parseInt(d), 0, 0, 0, 0);
+                }
+                
+                let endObj = null;
+                if (endVal) {
+                    const [y, m, d] = endVal.split('-');
+                    endObj = new Date(parseInt(y), parseInt(m) - 1, parseInt(d), 23, 59, 59, 999);
+                }
+
+                result = result.filter(row => {
+                    const rowDateStr = row[1]; 
+                    const rowDateObj = parseDateString(rowDateStr);
+
+                    if (!rowDateObj) return true; 
+
+                    let isValid = true;
+                    if (startObj && rowDateObj < startObj) isValid = false;
+                    if (endObj && rowDateObj > endObj) isValid = false;
+                    return isValid;
+                });
+            }
+
+            const sortVal = sortNominal.value;
+            if (sortVal === 'asc' || sortVal === 'desc') {
+                result.sort((a, b) => {
+                    const valA = parseNominalValue(a[5]); 
+                    const valB = parseNominalValue(b[5]);
+
+                    if (sortVal === 'asc') return valA - valB; 
+                    return valB - valA; 
+                });
+            }
+
+            filteredDataRows = result;
+            currentPage = 1;
+            renderPreview();
+        }
+
+        // Event Listener Filter & Search
+        btnApplyFilter.addEventListener('click', applyFilterAndSort);
+        btnSearch.addEventListener('click', applyFilterAndSort);
+        searchInput.addEventListener('keyup', function(e) { if (e.key === 'Enter') applyFilterAndSort(); });
+        searchInput.addEventListener('input', function() { if (this.value.trim() === '') applyFilterAndSort(); });
+        
+        btnResetFilter.addEventListener('click', function() {
+            filterStartDate.value = '';
+            filterEndDate.value = '';
+            sortNominal.value = '';
+            searchInput.value = '';
+            applyFilterAndSort();
+        });
+
+        // ==========================================
+        // EVENT LISTENER LAINNYA & MODAL
+        // ==========================================
+        
+        // Modal Pop Up Events
+        const closeModal = () => {
+            summaryModal.classList.add('hidden');
+            // Kembalikan view ke daftar kartu saat modal ditutup
+            setTimeout(() => {
+                summaryDetailView.classList.add('hidden');
+                summaryCardsView.classList.remove('hidden');
+            }, 300);
+        };
+
+        btnOpenSummary.addEventListener('click', () => {
+            summaryModal.classList.remove('hidden');
+        });
+        
+        btnCloseSummaryIcon.addEventListener('click', closeModal);
+        btnCloseSummaryBtn.addEventListener('click', closeModal);
+        
+        btnBackToSummary.addEventListener('click', () => {
+            summaryDetailView.classList.add('hidden');
+            summaryCardsView.classList.remove('hidden');
+        });
+
+        // Pagination Events
+        rowsPerPageSelect.addEventListener('change', function(e) {
+            rowsPerPage = parseInt(e.target.value);
+            currentPage = 1; 
+            renderPreview();
+        });
+
+        btnPrev.addEventListener('click', function() {
+            if (currentPage > 1) {
+                currentPage--;
+                renderPreview();
+            }
+        });
+
+        btnNext.addEventListener('click', function() {
+            const totalRows = filteredDataRows.length;
+            const totalPages = Math.ceil(totalRows / rowsPerPage);
+            if (currentPage < totalPages) {
+                currentPage++;
+                renderPreview();
+            }
+        });
+
+        // Export Events
+        btnExport.addEventListener('click', function() {
+            if (globalProcessedData.length <= 1) return;
+
+            const dataToExport = [globalProcessedData[0], ...filteredDataRows];
+            const ws = XLSX.utils.aoa_to_sheet(dataToExport);
+            
+            ws['!cols'] = [
+                {wch: 15}, // No Nota
+                {wch: 20}, // Tanggal
+                {wch: 25}, // No Pemesanan
+                {wch: 30}, // Nama Toko
+                {wch: 15}, // Sales
+                {wch: 15}  // Nominal
+            ];
+
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Data Bersih");
+            
+            const dateStr = new Date().toISOString().slice(0,10).replace(/-/g,"");
+            const filename = `Data_Pesanan_Clean_${dateStr}.xlsx`;
+
+            XLSX.writeFile(wb, filename);
+        });
+
+    </script>
+</body>
+</html>
